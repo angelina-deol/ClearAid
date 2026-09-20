@@ -1,9 +1,11 @@
 # ClearAid
 
-A local-first, browser-based analyzer that helps hearing aid users understand which acoustic
-conditions make listening difficult. All audio is processed on the device.
+A local-first, browser-based tool that helps people with listening difficulties document hard
+listening situations. It measures the acoustic environment, records how difficult it felt, and
+produces a soundscape postcard and report to discuss with an audiologist. All audio is processed
+on the device and never stored.
 
-**Status:** Phase 0 (foundations) is in place. Audio capture and analysis are not built yet.
+**Status:** Milestone M0 in progress: the scaffold is in place. Audio capture and analysis are not built yet.
 
 ## Setup
 
