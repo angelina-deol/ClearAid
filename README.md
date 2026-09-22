@@ -5,7 +5,11 @@ listening situations. It measures the acoustic environment, records how difficul
 produces a soundscape postcard and report to discuss with an audiologist. All audio is processed
 on the device and never stored.
 
-**Status:** Milestone M0 in progress: the scaffold is in place. Audio capture and analysis are not built yet.
+**Status:** Milestone M0 (capture spike): microphone capture, a live waveform and the browser's
+actual capture settings. No analysis yet.
+
+Microphone access needs a secure context: `localhost` works, but a phone on your network needs an
+`https` URL (for example a Vercel preview deployment).
 
 ## Setup
 

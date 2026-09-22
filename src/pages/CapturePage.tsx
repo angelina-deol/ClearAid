@@ -1,0 +1,79 @@
+import type { StopReason } from '../audio/capture.ts'
+import { captureLogEnabled } from '../audio/captureLog.ts'
+import { CaptureSettingsTable } from '../components/CaptureSettingsTable.tsx'
+import { LiveWaveform } from '../components/LiveWaveform.tsx'
+import { useCapture, type CaptureStatus } from '../hooks/useCapture.ts'
+
+const STATUS_TEXT: Record<CaptureStatus, string> = {
+  idle: 'Not recording',
+  starting: 'Starting microphone…',
+  recording: 'Recording',
+  stopping: 'Stopping…',
+}
+
+const STOP_TEXT: Record<StopReason, string> = {
+  user: 'Session stopped. The microphone has been released.',
+  unmount: 'Session stopped. The microphone has been released.',
+  'track-ended': 'Session stopped: the microphone was disconnected or access was revoked.',
+  'context-interrupted': 'Session stopped: the system interrupted audio (for example a call).',
+  'page-hidden': 'Session stopped because the page was closed or hidden.',
+  'no-audio':
+    'Session stopped: no audio arrived from the microphone for 5 seconds. It may have been disconnected or turned off.',
+}
+
+export function CapturePage() {
+  const { status, error, report, lastStop, stalled, live, start, stop } = useCapture()
+  const recording = status === 'recording'
+  const busy = status === 'starting' || status === 'stopping'
+
+  return (
+    <main className="mx-auto max-w-3xl px-6 py-12 text-lg">
+      {captureLogEnabled && (
+        <p className="mb-6 rounded-lg border border-stone-300 bg-white p-3 text-base">
+          Capture diagnostics are on: session events are logged to the browser console as{' '}
+          <code>[capture …]</code> lines.
+        </p>
+      )}
+      <h1 className="text-4xl font-semibold">ClearAid</h1>
+      <p className="mt-3 text-stone-700">
+        Capture the sound around you. Audio is processed on this device and never stored or sent
+        anywhere.
+      </p>
+
+      <div className="mt-8 flex flex-wrap items-center gap-4">
+        <button
+          type="button"
+          onClick={recording ? stop : start}
+          disabled={busy}
+          className="min-h-12 rounded-lg bg-teal-700 px-6 py-3 font-semibold text-white hover:bg-teal-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:bg-stone-400"
+        >
+          {recording ? 'Stop session' : 'Start session'}
+        </button>
+        <p role="status" className="text-stone-800">
+          {recording && <span aria-hidden="true">{stalled ? '⚠ ' : '● '}</span>}
+          {recording && stalled ? 'Recording: no audio from the microphone' : STATUS_TEXT[status]}
+        </p>
+      </div>
+
+      {error && (
+        <div role="alert" className="mt-6 rounded-lg border border-amber-700 bg-amber-50 p-4">
+          <p className="font-semibold">{error.title}</p>
+          <p className="mt-1">{error.message}</p>
+        </div>
+      )}
+      {recording && stalled && (
+        <div role="alert" className="mt-6 rounded-lg border border-amber-700 bg-amber-50 p-4">
+          <p className="font-semibold">No audio from the microphone</p>
+          <p className="mt-1">
+            It may have been disconnected or turned off. The session stops automatically if audio
+            does not return within a few seconds.
+          </p>
+        </div>
+      )}
+      {lastStop && !error && <p className="mt-6 text-stone-700">{STOP_TEXT[lastStop]}</p>}
+
+      <LiveWaveform live={live} active={recording} stalled={recording && stalled} />
+      {report && <CaptureSettingsTable report={report} />}
+    </main>
+  )
+}

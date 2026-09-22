@@ -20,5 +20,7 @@
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests"],
+  // Type-checked by tsconfig.worklet.json, which has the worklet global scope instead of the DOM.
+  "exclude": ["src/audio/processor.worklet.ts"]
 }

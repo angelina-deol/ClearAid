@@ -8,7 +8,5 @@ export default defineConfig({
     // DSP and analysis code is pure TypeScript, so tests need no simulated DOM.
     environment: 'node',
     include: ['tests/**/*.test.ts'],
-    // Remove when M1 adds the first test: after that, "no tests found" is a failure.
-    passWithNoTests: true,
   },
 })
