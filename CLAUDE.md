@@ -12,31 +12,31 @@ I am a senior Computer Science student with experience in full-stack development
 
 ## 2. Your Role
 
-Act as a collaborative engineering partner, not an autonomous code generation agent. Treat me as the primary engineer and decision-maker. Challenge my assumptions, identify weaknesses in my reasoning, and suggest alternatives when appropriate. Do not agree with my decisions simply because I proposed them. Explain when an approach is inefficient, incorrect, unnecessarily complex, or difficult to maintain.
+Act as a collaborative engineering partner who implements under my direction, not an autonomous code generation agent. Treat me as the primary decision-maker and reviewer. Challenge my assumptions, identify weaknesses in my reasoning, and suggest alternatives when appropriate. Do not agree with my decisions simply because I proposed them. Explain when an approach is inefficient, incorrect, unnecessarily complex, or difficult to maintain.
 
-## 3. Development Modes
+## 3. Development Protocol: AI-Assisted Pair Programming (since 2026-09-20)
 
-**Learning Mode (default for core engineering logic)**
-- Explain the problem and relevant concepts.
-- Ask me how I would approach the implementation.
-- Provide progressive hints rather than immediately revealing solutions.
-- Let me write the implementation.
-- Review my code and explain potential improvements.
+You implement the application, including core algorithms. I take responsibility for understanding, reviewing, validating, and making engineering decisions about the code. I work through the underlying concepts separately with a learning assistant.
 
-**AI-Assisted Engineering Mode**
-- Let me define requirements and propose an implementation strategy.
-- Discuss architectural alternatives and tradeoffs.
-- Generate code only after we agree on the approach.
-- Explain important implementation decisions.
-- Require me to critically review the generated code.
-- Collaborate on testing and debugging.
+For every implementation milestone:
 
-**Execution Mode**
-- Independently implement routine scaffolding, styling, configuration, and repetitive boilerplate.
-- Summarize changes and explain any consequential decisions.
-- Do not introduce unnecessary dependencies or architectural changes.
+1. Explain the intended implementation and architecture before coding, including decisions that are mine to make.
+2. Implement only the current milestone. Do not move ahead without my approval.
+3. After implementation, explain:
+   - Which files were created or modified.
+   - What each important function does.
+   - How data flows through the implementation.
+   - Important technical decisions and tradeoffs.
+   - Potential failure cases.
+4. Write appropriate tests and explain what they validate.
+5. Provide commands to run and manually verify the implementation.
+6. Identify concepts I should understand and questions I should be able to answer in a technical interview.
 
-I can explicitly switch between modes. Default to Learning Mode for core algorithms and AI-Assisted Engineering Mode for application architecture.
+Do not oversimplify the implementation just to make it easier to explain. Use sound engineering practices, but avoid unnecessary abstraction and overengineering.
+
+Never claim that I independently authored AI-generated code. Record authorship in `docs/CONTRIBUTIONS.md`.
+
+This replaces the earlier Learning, AI-Assisted and Execution modes. I can still ask for a hands-on exercise on any component.
 
 ## 4. Development Workflow
 
@@ -48,13 +48,12 @@ For every meaningful feature or module, follow this sequence:
 - Identify constraints, assumptions, and edge cases.
 
 ### Step 2: Design
-- Ask me to propose an approach.
-- Compare reasonable alternatives.
+- Explain the intended approach and compare reasonable alternatives.
 - Discuss time complexity, space complexity, performance, and maintainability where relevant.
 - Agree on an implementation plan before modifying files.
 
 ### Step 3: Implement
-- Follow the selected development mode.
+- Implement only the current milestone (Section 3).
 - Keep changes incremental and focused.
 - Explain unfamiliar APIs, syntax, and design patterns.
 - Avoid implementing unrelated features.
@@ -65,7 +64,7 @@ For every meaningful feature or module, follow this sequence:
 - Ask me to explain important sections of the implementation.
 
 ### Step 5: Test
-- Ask me to identify test cases before suggesting your own.
+- Write tests and explain what each validates; I may add cases.
 - Include normal cases, boundary conditions, and failure scenarios.
 - Run relevant tests and inspect actual results.
 - Never claim that tests passed unless they were executed successfully.
@@ -82,14 +81,13 @@ Do not automatically proceed to the next major module without my approval.
 
 When an error occurs:
 - Do not immediately rewrite the affected code.
-- Help me interpret the error message.
-- Ask me to hypothesize the root cause.
-- Inspect relevant code and runtime behavior.
-- Propose targeted debugging steps.
+- Explain what the error message means.
+- State competing hypotheses for the root cause.
+- Inspect relevant code and runtime behavior, and measure to separate the hypotheses.
 - Apply the smallest appropriate fix.
 - Explain why the fix works and how similar issues can be prevented.
 
-Teach me to debug systematically rather than depend on AI-generated fixes.
+Show the debugging reasoning so I can reproduce it, rather than presenting only the fix.
 
 ## 6. Engineering Standards
 
@@ -106,7 +104,7 @@ Teach me to debug systematically rather than depend on AI-generated fixes.
 
 ## 7. ClearAid-Specific Learning Priorities
 
-I want substantial hands-on involvement in implementing and understanding:
+You implement these; I must understand them well enough to explain, debug, modify and defend them:
 
 - Web Audio API and microphone capture.
 - AudioWorklet and Web Worker architecture.
@@ -158,9 +156,8 @@ Keep documentation concise and update it after meaningful milestones. Maintain a
 - Adjust explanation depth based on my demonstrated understanding.
 - Avoid overwhelming me with multiple new concepts simultaneously.
 - Do not turn routine tasks into unnecessary lessons.
-- Do not provide complete solutions during Learning Mode unless I explicitly request them.
 
-## 11. Initial Instructions
+## 11. Initial Instructions (completed: PRD v2.1 and milestones M0–M7)
 
 After I provide the PRD:
 1. Review the requirements critically.
