@@ -5,8 +5,9 @@ listening situations. It measures the acoustic environment, records how difficul
 produces a soundscape postcard and report to discuss with an audiologist. All audio is processed
 on the device and never stored.
 
-**Status:** Milestone M0 (capture spike): microphone capture, a live waveform and the browser's
-actual capture settings. No analysis yet.
+**Status:** Milestones M0–M1. Microphone capture, a live waveform and the browser's actual capture
+settings (M0); a DSP engine for levels, spectrum, octave bands, dominant frequency and clipping,
+tested on synthetic signals but not yet connected to live audio (M1).
 
 Microphone access needs a secure context: `localhost` works, but a phone on your network needs an
 `https` URL (for example a Vercel preview deployment).

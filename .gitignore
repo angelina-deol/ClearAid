@@ -26,5 +26,7 @@ dist-ssr
 # Test output
 coverage
 
-# Local project notes (not published)
+# Local project notes and assistant configuration (not published)
 docs/
+CLAUDE.md
+.claude/
