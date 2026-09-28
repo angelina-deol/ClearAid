@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { LivePipeline } from '../analysis/livePipeline.ts'
+import { BATCH_SIZE } from '../audio/constants.ts'
+import { observeLongTasks } from '../utils/longTasks.ts'
 import { startCapture, type CaptureSession, type StopReason } from '../audio/capture.ts'
 import { describeCaptureError, type CaptureErrorInfo } from '../audio/captureErrors.ts'
 import type { CaptureReport } from '../audio/captureSettings.ts'
@@ -10,12 +13,22 @@ export type CaptureStatus = 'idle' | 'starting' | 'recording' | 'stopping'
  * Kept in a ref, not React state, so ~21 batches per second never trigger a re-render.
  */
 export interface LiveAudio {
-  latest: Float32Array | null
+  /**
+   * Copy of the most recent batch, for the waveform. The batch itself goes back to the worklet
+   * as soon as the handler returns (D39), so drawing from it would show reused memory.
+   */
+  waveform: Float32Array
+  /** False until the first batch of the session has been copied into `waveform`. */
+  hasWaveform: boolean
   /** Increments with every batch, so the drawing loop can skip frames with no new data. */
   version: number
-  /** Samples received this session; elapsed time = samplesReceived / sampleRate. */
+  /** Samples received this session, including dropped ones; elapsed time = samplesReceived / sampleRate. */
   samplesReceived: number
   sampleRate: number
+  /** DSP state for the session. Kept after the session stops, so its final values stay visible. */
+  pipeline: LivePipeline | null
+  /** Main-thread long tasks during the session; null if the browser cannot report them. */
+  longTasks: number | null
 }
 
 export function useCapture() {
@@ -26,8 +39,17 @@ export function useCapture() {
   /** True while recording but no audio has arrived for a while (see FlowMonitor). */
   const [stalled, setStalled] = useState(false)
 
-  const live = useRef<LiveAudio>({ latest: null, version: 0, samplesReceived: 0, sampleRate: 0 })
+  const live = useRef<LiveAudio>({
+    waveform: new Float32Array(BATCH_SIZE),
+    hasWaveform: false,
+    version: 0,
+    samplesReceived: 0,
+    sampleRate: 0,
+    pipeline: null,
+    longTasks: null,
+  })
   const session = useRef<CaptureSession | null>(null)
+  const stopLongTasks = useRef<(() => void) | null>(null)
   const mounted = useRef(false)
   // Synchronous guard: `status` only updates on the next render, so two clicks in the same
   // frame would both see 'idle' and open the microphone twice.
@@ -38,6 +60,8 @@ export function useCapture() {
     mounted.current = true
     return () => {
       mounted.current = false
+      stopLongTasks.current?.()
+      stopLongTasks.current = null
       void session.current?.stop('unmount')
       session.current = null
     }
@@ -51,17 +75,40 @@ export function useCapture() {
     setLastStop(null)
     setStalled(false)
     setStatus('starting')
-    // Mutate rather than replace: the drawing loop holds this object.
-    Object.assign(live.current, { latest: null, version: 0, samplesReceived: 0, sampleRate: 0 })
+    // Mutate rather than replace: the drawing loops hold this object.
+    Object.assign(live.current, {
+      hasWaveform: false,
+      version: 0,
+      samplesReceived: 0,
+      sampleRate: 0,
+      pipeline: null,
+      longTasks: null,
+    })
+    stopLongTasks.current?.()
+    stopLongTasks.current = observeLongTasks(() => {
+      live.current.longTasks = (live.current.longTasks ?? 0) + 1
+    })
+    if (stopLongTasks.current) live.current.longTasks = 0
 
     startCapture({
-      onBatch: (samples, startSample) => {
+      onSampleRate: (sampleRate) => {
+        live.current.sampleRate = sampleRate
+        live.current.pipeline = new LivePipeline(sampleRate)
+      },
+      onBatch: (samples, startSample, droppedSamples) => {
         const data = live.current
-        data.latest = samples
+        // Copy before the buffer goes back to the worklet (see LiveAudio.waveform).
+        if (samples.length === data.waveform.length) {
+          data.waveform.set(samples)
+          data.hasWaveform = true
+        }
+        data.pipeline?.push(samples, startSample, droppedSamples)
         data.version += 1
         data.samplesReceived = startSample + samples.length
       },
       onAutoStop: (reason) => {
+        stopLongTasks.current?.()
+        stopLongTasks.current = null
         session.current = null
         active.current = false
         if (!mounted.current) return
@@ -79,12 +126,13 @@ export function useCapture() {
           return
         }
         session.current = started
-        live.current.sampleRate = started.report.sampleRate
         setReport(started.report)
         setStatus('recording')
       })
       .catch((err: unknown) => {
         console.error('ClearAid: capture failed to start', err)
+        stopLongTasks.current?.()
+        stopLongTasks.current = null
         active.current = false
         if (!mounted.current) return
         setError(describeCaptureError(err))
@@ -96,6 +144,8 @@ export function useCapture() {
     const current = session.current
     if (!current) return
     setStatus('stopping')
+    stopLongTasks.current?.()
+    stopLongTasks.current = null
     void current.stop('user').then(() => {
       session.current = null
       active.current = false

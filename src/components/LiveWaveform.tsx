@@ -1,9 +1,8 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
 import type { LiveAudio } from '../hooks/useCapture.ts'
+import { useDrawLoop } from '../hooks/useDrawLoop.ts'
+import { COLORS, prepareCanvas } from './canvas.ts'
 import { formatDuration } from '../utils/formatDuration.ts'
-
-const TRACE_COLOR = '#0f766e' // teal-700
-const AXIS_COLOR = '#d6d3d1' // stone-300
 
 /**
  * Sizes the canvas backing store to its CSS size × devicePixelRatio, then draws the
@@ -15,23 +14,16 @@ const AXIS_COLOR = '#d6d3d1' // stone-300
  * The vertical scale is fixed at ±1.0 (digital full scale), so quiet sound looks small.
  */
 function drawWaveform(canvas: HTMLCanvasElement, samples: Float32Array | null): void {
-  const dpr = window.devicePixelRatio || 1
-  const width = Math.max(1, Math.round(canvas.clientWidth * dpr))
-  const height = Math.max(1, Math.round(canvas.clientHeight * dpr))
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width
-    canvas.height = height
-  }
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
+  const surface = prepareCanvas(canvas)
+  if (!surface) return
+  const { ctx, width, height, dpr } = surface
 
   const mid = height / 2
-  ctx.clearRect(0, 0, width, height)
-  ctx.fillStyle = AXIS_COLOR
+  ctx.fillStyle = COLORS.axis
   ctx.fillRect(0, Math.floor(mid), width, Math.max(1, Math.round(dpr)))
   if (!samples || samples.length === 0) return
 
-  ctx.strokeStyle = TRACE_COLOR
+  ctx.strokeStyle = COLORS.trace
   ctx.lineWidth = Math.max(1, dpr)
   ctx.beginPath()
   const n = samples.length
@@ -69,29 +61,20 @@ export function LiveWaveform({ live, active, stalled }: LiveWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const elapsedRef = useRef<HTMLSpanElement>(null)
 
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    // Draw once immediately: the axis when idle, or the last batch after a stop.
-    drawWaveform(canvas, live.current.latest)
-    if (!active) return
+  const drawnVersion = useRef(-1)
 
-    let frame = 0
-    let drawnVersion = -1
-    const tick = () => {
-      const data = live.current
-      if (data.version !== drawnVersion) {
-        drawnVersion = data.version
-        drawWaveform(canvas, data.latest)
-        if (elapsedRef.current && data.sampleRate > 0) {
-          elapsedRef.current.textContent = formatDuration(data.samplesReceived / data.sampleRate)
-        }
-      }
-      frame = requestAnimationFrame(tick)
+  useDrawLoop(active, () => {
+    const canvas = canvasRef.current
+    const data = live.current
+    if (!canvas) return
+    // Skip frames with no new batch, except the first draw after (re)activation.
+    if (active && data.version === drawnVersion.current) return
+    drawnVersion.current = data.version
+    drawWaveform(canvas, data.hasWaveform ? data.waveform : null)
+    if (elapsedRef.current && data.sampleRate > 0) {
+      elapsedRef.current.textContent = formatDuration(data.samplesReceived / data.sampleRate)
     }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [active, live])
+  })
 
   return (
     <section aria-labelledby="waveform-heading" className="mt-8">

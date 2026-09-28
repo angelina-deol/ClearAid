@@ -5,7 +5,7 @@
  * Graph: MediaStreamSource -> capture worklet (mono) -> destination (silent output).
  */
 import workletUrl from './processor.worklet.ts?worker&url'
-import type { WorkletToMainMessage } from '../types/messages.ts'
+import type { MainToWorkletMessage, WorkletToMainMessage } from '../types/messages.ts'
 import { CAPTURE_PROCESSOR_NAME } from './constants.ts'
 import { captureLog, resetCaptureLog } from './captureLog.ts'
 import { CaptureStartError, checkCaptureSupport, classifyMicrophoneError } from './captureErrors.ts'
@@ -24,8 +24,17 @@ export type StopReason =
 const FLOW_CHECK_INTERVAL_MS = 250
 
 export interface CaptureHandlers {
-  /** A full batch of mono samples. The array is a fresh copy and may be kept. */
-  onBatch: (samples: Float32Array, startSample: number) => void
+  /**
+   * Called once, synchronously, before any batch: the rate of the AudioContext, which is the rate
+   * of every sample delivered (D23).
+   */
+  onSampleRate: (sampleRate: number) => void
+  /**
+   * A full batch of mono samples. The array is only valid during this call: afterwards it is
+   * returned to the worklet's pool and reused (D39). Copy anything you need to keep.
+   * `droppedSamples` is the worklet's running total of samples lost to an exhausted pool.
+   */
+  onBatch: (samples: Float32Array, startSample: number, droppedSamples: number) => void
   /** Capture ended by itself (not via stop()). Called once, after resources are released. */
   onAutoStop: (reason: StopReason) => void
   /** Audio stopped arriving ('stalled') or came back ('flowing'). Losing it stops the session instead. */
@@ -79,6 +88,7 @@ export async function startCapture(handlers: CaptureHandlers): Promise<CaptureSe
   // 1. Synchronously, inside the user gesture. Do not pass a sampleRate: the context
   //    must match the device rate (Firefox rejects connecting a mismatched stream).
   const context = new AudioContext()
+  handlers.onSampleRate(context.sampleRate)
   cleanups.push({
     name: 'close context',
     run: () => (context.state === 'closed' ? undefined : context.close()),
@@ -118,6 +128,15 @@ export async function startCapture(handlers: CaptureHandlers): Promise<CaptureSe
         channelInterpretation: 'speakers',
       })
       let lastBatchAt = 0
+      let portOpen = true
+      const workletNode = node
+      // Sends a batch buffer back to the worklet's pool. Transferred, not copied: the main thread
+      // gives up the buffer. After stop the port is closed and the buffer is simply dropped.
+      const release = (samples: Float32Array) => {
+        if (!portOpen) return
+        const message: MainToWorkletMessage = { type: 'release', samples }
+        workletNode.port.postMessage(message, [samples.buffer as ArrayBuffer])
+      }
       node.port.onmessage = (event: MessageEvent<WorkletToMainMessage>) => {
         const now = performance.now()
         // A batch is due every ~43–46 ms; a long gap means audio stopped flowing.
@@ -132,7 +151,12 @@ export async function startCapture(handlers: CaptureHandlers): Promise<CaptureSe
         const message = event.data
         switch (message.type) {
           case 'batch':
-            handlers.onBatch(message.samples, message.startSample)
+            try {
+              handlers.onBatch(message.samples, message.startSample, message.droppedSamples)
+            } finally {
+              // Even if the handler throws: a buffer that never returns shrinks the pool for good.
+              release(message.samples)
+            }
             break
         }
       }
@@ -140,6 +164,7 @@ export async function startCapture(handlers: CaptureHandlers): Promise<CaptureSe
         name: 'close worklet port',
         run: () => {
           captureLog('last batch received', { msAgo: Math.round(performance.now() - lastBatchAt) })
+          portOpen = false
           node.port.onmessage = null
           node.port.close()
           node.disconnect()

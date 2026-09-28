@@ -1,6 +1,8 @@
 import type { StopReason } from '../audio/capture.ts'
 import { captureLogEnabled } from '../audio/captureLog.ts'
 import { CaptureSettingsTable } from '../components/CaptureSettingsTable.tsx'
+import { BandView, LevelMeter, SpectrumView } from '../components/LiveAnalysisViews.tsx'
+import { LiveMeasurements } from '../components/LiveMeasurements.tsx'
 import { LiveWaveform } from '../components/LiveWaveform.tsx'
 import { useCapture, type CaptureStatus } from '../hooks/useCapture.ts'
 
@@ -14,11 +16,11 @@ const STATUS_TEXT: Record<CaptureStatus, string> = {
 const STOP_TEXT: Record<StopReason, string> = {
   user: 'Session stopped. The microphone has been released.',
   unmount: 'Session stopped. The microphone has been released.',
-  'track-ended': 'Session stopped: the microphone was disconnected or access was revoked.',
-  'context-interrupted': 'Session stopped: the system interrupted audio (for example a call).',
-  'page-hidden': 'Session stopped because the page was closed or hidden.',
+  'track-ended': 'Session interrupted: the microphone was disconnected or access was revoked.',
+  'context-interrupted': 'Session interrupted: the system interrupted audio (for example a call).',
+  'page-hidden': 'Session interrupted because the page was closed or hidden.',
   'no-audio':
-    'Session stopped: no audio arrived from the microphone for 5 seconds. It may have been disconnected or turned off.',
+    'Session interrupted: no audio arrived from the microphone for 5 seconds. It may have been disconnected or turned off.',
 }
 
 export function CapturePage() {
@@ -70,9 +72,42 @@ export function CapturePage() {
           </p>
         </div>
       )}
-      {lastStop && !error && <p className="mt-6 text-stone-700">{STOP_TEXT[lastStop]}</p>}
+      {lastStop && !error && (
+        <p className="mt-6 text-stone-700">
+          {STOP_TEXT[lastStop]} The measurements below are from the session up to that point.
+        </p>
+      )}
 
       <LiveWaveform live={live} active={recording} stalled={recording && stalled} />
+
+      <section aria-labelledby="level-heading" className="mt-8">
+        <h2 id="level-heading" className="text-xl font-semibold">
+          Level
+        </h2>
+        <div className="mt-3">
+          <LevelMeter live={live} active={recording} />
+        </div>
+      </section>
+
+      <section aria-labelledby="spectrum-heading" className="mt-8">
+        <h2 id="spectrum-heading" className="text-xl font-semibold">
+          Frequency spectrum
+        </h2>
+        <div className="mt-3">
+          <SpectrumView live={live} active={recording} />
+        </div>
+      </section>
+
+      <section aria-labelledby="bands-heading" className="mt-8">
+        <h2 id="bands-heading" className="text-xl font-semibold">
+          Octave bands
+        </h2>
+        <div className="mt-3">
+          <BandView live={live} active={recording} />
+        </div>
+      </section>
+
+      <LiveMeasurements live={live} active={recording} debug={captureLogEnabled} />
       {report && <CaptureSettingsTable report={report} />}
     </main>
   )
