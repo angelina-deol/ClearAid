@@ -27,6 +27,18 @@ export interface LiveSummary {
   analysisMeanMs: number | null
   analysisMaxMs: number | null
   longTasks: number | null
+  /** Audio time received so far, including lost audio (s); null before a session. */
+  durationSeconds: number | null
+  /** Adaptive noise-floor estimate (rolling L90, dBFS); null in the first second. */
+  noiseFloorDbfs: number | null
+  /** Speech-like fraction of the last complete one-second segment; null if undecided. */
+  speechLastSecond: number | null
+  /** Inputs of the latest speech-like decision, for the debug view. */
+  speechSnrDb: number | null
+  speechBandShare: number | null
+  modulationDepth: number | null
+  /** Confirmed interruptions (audio not produced, D51). */
+  interruptions: number
 }
 
 export function summarizeLive(pipeline: LivePipeline | null, longTasks: number | null): LiveSummary {
@@ -45,6 +57,13 @@ export function summarizeLive(pipeline: LivePipeline | null, longTasks: number |
       analysisMeanMs: null,
       analysisMaxMs: null,
       longTasks,
+      durationSeconds: null,
+      noiseFloorDbfs: null,
+      speechLastSecond: null,
+      speechSnrDb: null,
+      speechBandShare: null,
+      modulationDepth: null,
+      interruptions: 0,
     }
   }
   const c = pipeline.counters
@@ -76,12 +95,20 @@ export function summarizeLive(pipeline: LivePipeline | null, longTasks: number |
     analysisMeanMs: c.frames > 0 ? c.analysisMsTotal / c.frames : null,
     analysisMaxMs: c.frames > 0 ? c.analysisMsMax : null,
     longTasks,
+    durationSeconds: pipeline.samplesReceived / pipeline.sampleRate,
+    noiseFloorDbfs: pipeline.noiseFloorDbfs,
+    speechLastSecond: pipeline.aggregator.lastSegment?.speechFraction ?? null,
+    speechSnrDb: pipeline.latestSpeech?.snrDb ?? null,
+    speechBandShare: pipeline.latestSpeech?.speechBandShare ?? null,
+    modulationDepth: pipeline.latestSpeech?.modulationDepth ?? null,
+    interruptions: c.interruptions,
   }
 }
 
 export const ANNOUNCEMENTS = {
   clipping: 'Clipping detected: the sound is too loud for the microphone, so measurements are distorted.',
   lost: 'Some audio was lost because the page could not keep up. The gap is recorded.',
+  interrupted: 'Audio from the microphone was interrupted for a while. The interruption is recorded.',
 } as const
 
 /**
@@ -89,6 +116,7 @@ export const ANNOUNCEMENTS = {
  * need attention, never routine values. Returns null when there is nothing to announce.
  */
 export function announcementFor(previous: LiveSummary, next: LiveSummary): string | null {
+  if (next.interruptions > previous.interruptions) return ANNOUNCEMENTS.interrupted
   if (next.gaps > previous.gaps) return ANNOUNCEMENTS.lost
   if (next.clippingRecent && !previous.clippingRecent) return ANNOUNCEMENTS.clipping
   return null

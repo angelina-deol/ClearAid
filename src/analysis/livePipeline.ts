@@ -2,11 +2,24 @@ import { DBFS_FLOOR, FRAME_SIZE, HOP_SIZE } from '../dsp/constants.ts'
 import { FrameAnalyzer, type FrameFeatures } from '../dsp/frameAnalyzer.ts'
 import { Framer } from '../dsp/framing.ts'
 import { powerToDbfs } from '../dsp/rms.ts'
+import type { SessionSummary } from '../types/session.ts'
+import { InterruptionDetector } from './interruptionDetector.ts'
+import { RollingPercentile } from './rollingPercentile.ts'
+import { SessionAggregator } from './sessionAggregator.ts'
+import { SpeechActivityDetector, type SpeechFrameResult } from './speechActivity.ts'
 
 /** Time constant of the display smoothing (D40). Measurements themselves are never smoothed. */
 export const DISPLAY_SMOOTHING_SECONDS = 0.125
 /** Clipping counts as "recent" (for the live warning) for this long after the last clipped frame. */
 export const RECENT_CLIPPING_SECONDS = 2
+/**
+ * Adaptive noise floor (D47): the rolling L90 (10th percentile) of frame levels over the last
+ * 10 seconds. Reported only after 1 second of frames, so the first frames are not compared with
+ * a "floor" made of themselves.
+ */
+export const NOISE_FLOOR_WINDOW_SECONDS = 10
+export const NOISE_FLOOR_PERCENTILE = 10
+export const NOISE_FLOOR_MIN_SECONDS = 1
 
 export interface PipelineCounters {
   batches: number
@@ -24,12 +37,16 @@ export interface PipelineCounters {
   /** Total and maximum wall time spent in analysis, for profiling (D42). */
   analysisMsTotal: number
   analysisMsMax: number
+  /** Confirmed interruptions: time in which the AudioContext produced no audio (D51). */
+  interruptions: number
 }
 
 export interface LivePipelineOptions {
   smoothingSeconds?: number
   /** Clock for profiling; injected so tests are deterministic. */
   now?: () => number
+  /** Wall clock (ms) for interruption detection, read once per batch; injected in tests. */
+  wallClock?: () => number
 }
 
 /**
@@ -58,6 +75,7 @@ export class LivePipeline {
     framesWithClipping: 0,
     analysisMsTotal: 0,
     analysisMsMax: 0,
+    interruptions: 0,
   }
 
   /** Features of the most recent frame (unsmoothed), or null before the first frame. */
@@ -70,10 +88,27 @@ export class LivePipeline {
   readonly displayBandDbfs: (number | null)[]
   /** Smoothed overall level (dBFS). */
   displayLevelDbfs = DBFS_FLOOR
+  /** Speech-like decision and its inputs for the latest frame, or null before the first frame. */
+  latestSpeech: SpeechFrameResult | null = null
+  /** One-second segments and session aggregates (M3). */
+  readonly aggregator: SessionAggregator
+  /** Set by finish(); null while the session runs. */
+  summary: SessionSummary | null = null
 
   private readonly framer: Framer
   private readonly alpha: number
   private readonly now: () => number
+  private readonly wallClock: () => number
+  private readonly noiseFloor: RollingPercentile
+  private readonly noiseFloorMinFrames: number
+  private readonly speech: SpeechActivityDetector
+  private readonly interruptions: InterruptionDetector
+  /** Stream index the next batch should start at; null before the first batch. */
+  private expectedNext: number | null = null
+  /** Wall-clock arrival of the first and latest batch, and the audio length of the first (ms). */
+  private firstArrivalMs: number | null = null
+  private lastArrivalMs = 0
+  private firstBatchMs = 0
   private readonly binPower: Float64Array
   private readonly bandPower: Float64Array
   private levelPower = 0
@@ -89,6 +124,16 @@ export class LivePipeline {
     this.framer = new Framer(FRAME_SIZE, HOP_SIZE, (frame, start) => this.analyzeFrame(frame, start))
     this.alpha = tau === 0 ? 0 : Math.exp(-HOP_SIZE / (sampleRate * tau))
     this.now = options.now ?? (() => performance.now())
+    this.wallClock = options.wallClock ?? (() => performance.now())
+    const framesPerSecond = sampleRate / HOP_SIZE
+    this.noiseFloor = new RollingPercentile(
+      Math.round(NOISE_FLOOR_WINDOW_SECONDS * framesPerSecond),
+      NOISE_FLOOR_PERCENTILE,
+    )
+    this.noiseFloorMinFrames = Math.round(NOISE_FLOOR_MIN_SECONDS * framesPerSecond)
+    this.speech = new SpeechActivityDetector(sampleRate, this.analyzer.bands)
+    this.aggregator = new SessionAggregator(sampleRate, this.analyzer.bands)
+    this.interruptions = new InterruptionDetector(sampleRate)
     const bins = FRAME_SIZE / 2 + 1
     this.binPower = new Float64Array(bins)
     this.displaySpectrumDbfs = new Float64Array(bins).fill(DBFS_FLOOR)
@@ -106,6 +151,11 @@ export class LivePipeline {
     return this.streamEnd
   }
 
+  /** Adaptive noise-floor estimate (dBFS): rolling L90 of frame levels; null in the first second. */
+  get noiseFloorDbfs(): number | null {
+    return this.noiseFloor.count >= this.noiseFloorMinFrames ? this.noiseFloor.value() : null
+  }
+
   /** True if a frame within the last RECENT_CLIPPING_SECONDS contained clipping. */
   get clippingRecent(): boolean {
     return (
@@ -119,9 +169,25 @@ export class LivePipeline {
    * the matching gap in startSample is detected by the framer.
    */
   push(samples: Float32Array, startSample: number, workletDroppedSamples: number): void {
+    if (this.summary !== null) throw new Error('LivePipeline: push after finish')
     this.counters.batches += 1
     this.counters.droppedSamples = workletDroppedSamples
     this.streamEnd = startSample + samples.length
+    if (this.expectedNext !== null && startSample > this.expectedNext) {
+      this.aggregator.addGap(this.expectedNext, startSample)
+    }
+    this.expectedNext = this.streamEnd
+    const arrival = this.wallClock()
+    if (this.firstArrivalMs === null) {
+      this.firstArrivalMs = arrival
+      this.firstBatchMs = (samples.length / this.sampleRate) * 1000
+    }
+    this.lastArrivalMs = arrival
+    const interruption = this.interruptions.update(arrival, startSample, this.streamEnd)
+    if (interruption) {
+      this.aggregator.addInterruption(interruption)
+      this.counters.interruptions += 1
+    }
     this.framer.push(samples, startSample)
     this.counters.gaps = this.framer.gapCount
     this.counters.gapSamples = this.framer.gapSamples
@@ -133,6 +199,9 @@ export class LivePipeline {
     const features = this.analyzer.analyze(frame, startSample)
     this.updateDisplay(features)
     this.latest = features
+    this.noiseFloor.add(features.levelDbfs)
+    this.latestSpeech = this.speech.analyze(features, this.noiseFloorDbfs)
+    this.aggregator.addFrame(features, this.latestSpeech.speechLike)
     this.version += 1
 
     const c = this.counters
@@ -144,6 +213,27 @@ export class LivePipeline {
     const elapsed = this.now() - t0
     c.analysisMsTotal += elapsed
     if (elapsed > c.analysisMsMax) c.analysisMsMax = elapsed
+  }
+
+  /**
+   * Ends the session: closes the last segment and computes the session aggregates. Idempotent.
+   *
+   * Wall-clock duration runs from the first audio to the last: arrival of the last batch minus
+   * arrival of the first, plus the first batch's own length (it was recorded before it arrived).
+   * Microphone start-up (up to 2 s with Chrome's fake device) is therefore not counted, and
+   * wall-clock duration − stream duration ≈ the interruptions (D51).
+   */
+  finish(): SessionSummary {
+    if (this.summary !== null) return this.summary
+    const pending = this.interruptions.finish()
+    if (pending) {
+      this.aggregator.addInterruption(pending)
+      this.counters.interruptions += 1
+    }
+    const wallClockMs =
+      this.firstArrivalMs === null ? null : this.lastArrivalMs - this.firstArrivalMs + this.firstBatchMs
+    this.summary = this.aggregator.finish(this.streamEnd, wallClockMs)
+    return this.summary
   }
 
   private updateDisplay(features: FrameFeatures): void {

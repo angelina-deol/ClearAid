@@ -4,6 +4,7 @@ import { CaptureSettingsTable } from '../components/CaptureSettingsTable.tsx'
 import { BandView, LevelMeter, SpectrumView } from '../components/LiveAnalysisViews.tsx'
 import { LiveMeasurements } from '../components/LiveMeasurements.tsx'
 import { LiveWaveform } from '../components/LiveWaveform.tsx'
+import { SessionSummaryView } from '../components/SessionSummaryView.tsx'
 import { useCapture, type CaptureStatus } from '../hooks/useCapture.ts'
 
 const STATUS_TEXT: Record<CaptureStatus, string> = {
@@ -24,7 +25,7 @@ const STOP_TEXT: Record<StopReason, string> = {
 }
 
 export function CapturePage() {
-  const { status, error, report, lastStop, stalled, live, start, stop } = useCapture()
+  const { status, error, report, lastStop, stalled, summary, live, start, stop } = useCapture()
   const recording = status === 'recording'
   const busy = status === 'starting' || status === 'stopping'
 
@@ -77,6 +78,7 @@ export function CapturePage() {
           {STOP_TEXT[lastStop]} The measurements below are from the session up to that point.
         </p>
       )}
+      {summary && !recording && <SessionSummaryView summary={summary} />}
 
       <LiveWaveform live={live} active={recording} stalled={recording && stalled} />
 

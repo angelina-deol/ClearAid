@@ -2,13 +2,10 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { announcementFor, summarizeLive, type LiveSummary } from '../analysis/liveSummary.ts'
 import { RECENT_CLIPPING_SECONDS } from '../analysis/livePipeline.ts'
 import type { LiveAudio } from '../hooks/useCapture.ts'
+import { formatDbfs as dbfs, formatDuration, formatHz as hz, formatMs as ms, formatNumber as num, formatPercent as percent } from '../utils/format.ts'
 
 /** Text values refresh 4 times per second: readable, and far below the frame rate (D41). */
 const SUMMARY_INTERVAL_MS = 250
-
-const dbfs = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)} dBFS`)
-const hz = (v: number | null) => (v === null ? '—' : `${Math.round(v).toLocaleString('en-US')} Hz`)
-const ms = (v: number | null) => (v === null ? '—' : `${v.toFixed(2)} ms`)
 
 function lostText(s: LiveSummary): string {
   if (s.gaps === 0) return 'None'
@@ -77,6 +74,9 @@ export function LiveMeasurements({ live, active, debug }: LiveMeasurementsProps)
       )}
       <div className="mt-3 grid gap-x-10 sm:grid-cols-2">
         <dl>
+          <Row name="Duration" metric="duration">
+            {formatDuration(summary.durationSeconds)}
+          </Row>
           <Row name="Level" metric="level">
             {dbfs(summary.levelDbfs)}
           </Row>
@@ -89,6 +89,12 @@ export function LiveMeasurements({ live, active, debug }: LiveMeasurementsProps)
           <Row name="Loudest octave band" metric="loudest-band">
             {hz(summary.loudestBandHz)}
           </Row>
+          <Row name="Background (estimate)" metric="noise-floor">
+            {summary.noiseFloorDbfs === null && summary.durationSeconds !== null ? 'Estimating…' : dbfs(summary.noiseFloorDbfs)}
+          </Row>
+          <Row name="Speech-like, last second" metric="speech">
+            {percent(summary.speechLastSecond)}
+          </Row>
         </dl>
         <dl>
           <Row name="Frames analysed" metric="frames">
@@ -96,6 +102,9 @@ export function LiveMeasurements({ live, active, debug }: LiveMeasurementsProps)
           </Row>
           <Row name="Audio lost" metric="lost">
             {lostText(summary)}
+          </Row>
+          <Row name="Interruptions" metric="interruptions">
+            {String(summary.interruptions)}
           </Row>
           <Row name="Frames with clipping" metric="clipping">
             {summary.framesWithClipping.toLocaleString('en-US')}
@@ -111,13 +120,19 @@ export function LiveMeasurements({ live, active, debug }: LiveMeasurementsProps)
               <Row name="Long tasks" metric="long-tasks">
                 {summary.longTasks === null ? 'Not supported' : String(summary.longTasks)}
               </Row>
+              <Row name="Speech inputs (SNR / band share / modulation)" metric="speech-inputs">
+                {`${num(summary.speechSnrDb, 1)} dB / ${num(summary.speechBandShare, 2)} / ${num(summary.modulationDepth, 2)}`}
+              </Row>
             </>
           )}
         </dl>
       </div>
       <p className="mt-2 text-base text-stone-600">
         Levels are relative to the microphone's digital full scale (dBFS), not calibrated sound
-        pressure. Level and bands are smoothed over about an eighth of a second.
+        pressure. Level and bands are smoothed over about an eighth of a second. The background is
+        the level exceeded 90% of the time in the last 10 seconds. Speech-like activity is a
+        heuristic based on loudness, spectrum and rhythm: it does not recognise speakers or
+        measure how well speech can be understood.
       </p>
     </section>
   )

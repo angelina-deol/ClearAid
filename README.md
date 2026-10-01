@@ -5,10 +5,13 @@ listening situations. It measures the acoustic environment, records how difficul
 produces a soundscape postcard and report to discuss with an audiologist. All audio is processed
 on the device and never stored.
 
-**Status:** Milestones M0–M2. Microphone capture with the browser's actual capture settings (M0);
+**Status:** Milestones M0–M3. Microphone capture with the browser's actual capture settings (M0);
 a tested DSP engine for levels, spectrum, octave bands, dominant frequency and clipping (M1); a
 real-time pipeline that feeds live audio through it, with live waveform, level, spectrum and band
-views and counted, never silent, data loss (M2). Add `?debug=capture` to the URL for timing and
+views and counted, never silent, data loss (M2); an adaptive background-noise estimate, a
+speech-like activity heuristic, one-second segments and a session summary with Leq, percentiles,
+level variation and data-quality flags, including detection of interruptions in which the
+browser produced no audio (M3). Add `?debug=capture` to the URL for timing and
 capture diagnostics.
 
 Microphone access needs a secure context: `localhost` works, but a phone on your network needs an

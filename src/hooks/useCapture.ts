@@ -5,6 +5,7 @@ import { observeLongTasks } from '../utils/longTasks.ts'
 import { startCapture, type CaptureSession, type StopReason } from '../audio/capture.ts'
 import { describeCaptureError, type CaptureErrorInfo } from '../audio/captureErrors.ts'
 import type { CaptureReport } from '../audio/captureSettings.ts'
+import type { SessionSummary } from '../types/session.ts'
 
 export type CaptureStatus = 'idle' | 'starting' | 'recording' | 'stopping'
 
@@ -38,6 +39,8 @@ export function useCapture() {
   const [lastStop, setLastStop] = useState<StopReason | null>(null)
   /** True while recording but no audio has arrived for a while (see FlowMonitor). */
   const [stalled, setStalled] = useState(false)
+  /** Session aggregates, computed when the session ends (M3); null while recording. */
+  const [summary, setSummary] = useState<SessionSummary | null>(null)
 
   const live = useRef<LiveAudio>({
     waveform: new Float32Array(BATCH_SIZE),
@@ -67,6 +70,11 @@ export function useCapture() {
     }
   }, [])
 
+  /** Closes the session's segments and computes its aggregates. Only after capture has stopped. */
+  const finishSession = useCallback((): SessionSummary | null => {
+    return live.current.pipeline?.finish() ?? null
+  }, [])
+
   /** Must be called directly from a click handler (see startCapture). */
   const start = useCallback(() => {
     if (active.current) return
@@ -74,6 +82,7 @@ export function useCapture() {
     setError(null)
     setLastStop(null)
     setStalled(false)
+    setSummary(null)
     setStatus('starting')
     // Mutate rather than replace: the drawing loops hold this object.
     Object.assign(live.current, {
@@ -111,7 +120,10 @@ export function useCapture() {
         stopLongTasks.current = null
         session.current = null
         active.current = false
+        // Called after cleanup has closed the worklet port, so no batch can follow.
+        const finished = finishSession()
         if (!mounted.current) return
+        setSummary(finished)
         setStalled(false)
         setStatus('idle')
         setLastStop(reason)
@@ -138,7 +150,7 @@ export function useCapture() {
         setError(describeCaptureError(err))
         setStatus('idle')
       })
-  }, [])
+  }, [finishSession])
 
   const stop = useCallback(() => {
     const current = session.current
@@ -149,12 +161,14 @@ export function useCapture() {
     void current.stop('user').then(() => {
       session.current = null
       active.current = false
+      const finished = finishSession()
       if (!mounted.current) return
+      setSummary(finished)
       setStalled(false)
       setStatus('idle')
       setLastStop('user')
     })
-  }, [])
+  }, [finishSession])
 
-  return { status, error, report, lastStop, stalled, live, start, stop }
+  return { status, error, report, lastStop, stalled, summary, live, start, stop }
 }

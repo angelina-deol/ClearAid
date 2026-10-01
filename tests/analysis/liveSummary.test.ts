@@ -19,6 +19,23 @@ describe('summarizeLive', () => {
     expect(s.dominantHz).toBeNull()
     expect(s.analysisMeanMs).toBeNull()
     expect(s.frames).toBe(0)
+    expect(s.durationSeconds).toBeNull()
+    expect(s.noiseFloorDbfs).toBeNull()
+    expect(s.speechLastSecond).toBeNull()
+  })
+
+  test('duration, noise floor and last-second speech fraction (M3)', () => {
+    const p = new LivePipeline(FS, { wallClock: () => 0 })
+    feed(p, sine(BATCH * 12, 1000, FS, 0.5)) // 0.512 s: no floor yet (needs 1 s of frames)
+    let s = summarizeLive(p, null)
+    expect(s.durationSeconds).toBeCloseTo((BATCH * 12) / FS, 12)
+    expect(s.noiseFloorDbfs).toBeNull()
+    expect(s.speechLastSecond).toBeNull()
+    feed(p, sine(BATCH * 60, 1000, FS, 0.5), BATCH * 12) // to about 3.07 s
+    s = summarizeLive(p, null)
+    expect(s.noiseFloorDbfs).toBeCloseTo(-9.03, 1) // a steady tone is its own background
+    expect(s.speechLastSecond).toBe(0) // steady tone: decided, and not speech-like
+    expect(s.modulationDepth).toBeCloseTo(0, 2)
   })
 
   test('summarises a 1 kHz sine', () => {
@@ -58,6 +75,10 @@ describe('announcementFor', () => {
 
   test('announces lost audio when the gap count rises', () => {
     expect(announcementFor(base, { ...base, gaps: 1 })).toBe(ANNOUNCEMENTS.lost)
+  })
+
+  test('announces a new interruption, ahead of other messages', () => {
+    expect(announcementFor(base, { ...base, interruptions: 1, gaps: 1 })).toBe(ANNOUNCEMENTS.interrupted)
   })
 
   test('announces clipping only when it starts, not while it continues', () => {
