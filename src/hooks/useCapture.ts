@@ -5,7 +5,7 @@ import { observeLongTasks } from '../utils/longTasks.ts'
 import { startCapture, type CaptureSession, type StopReason } from '../audio/capture.ts'
 import { describeCaptureError, type CaptureErrorInfo } from '../audio/captureErrors.ts'
 import type { CaptureReport } from '../audio/captureSettings.ts'
-import type { SessionSummary } from '../types/session.ts'
+import { toCaptureConfig, type FinishedSession } from '../storage/schema.ts'
 
 export type CaptureStatus = 'idle' | 'starting' | 'recording' | 'stopping'
 
@@ -39,8 +39,8 @@ export function useCapture() {
   const [lastStop, setLastStop] = useState<StopReason | null>(null)
   /** True while recording but no audio has arrived for a while (see FlowMonitor). */
   const [stalled, setStalled] = useState(false)
-  /** Session aggregates, computed when the session ends (M3); null while recording. */
-  const [summary, setSummary] = useState<SessionSummary | null>(null)
+  /** The session just ended (M3 aggregates, M4 record data); null while recording or if no audio arrived. */
+  const [finished, setFinished] = useState<FinishedSession | null>(null)
 
   const live = useRef<LiveAudio>({
     waveform: new Float32Array(BATCH_SIZE),
@@ -54,6 +54,9 @@ export function useCapture() {
   const session = useRef<CaptureSession | null>(null)
   const stopLongTasks = useRef<(() => void) | null>(null)
   const mounted = useRef(false)
+  /** When the Start click happened (ISO 8601), and the settings report: read when the session ends. */
+  const startedAt = useRef<string | null>(null)
+  const reportRef = useRef<CaptureReport | null>(null)
   // Synchronous guard: `status` only updates on the next render, so two clicks in the same
   // frame would both see 'idle' and open the microphone twice.
   const active = useRef(false)
@@ -70,9 +73,23 @@ export function useCapture() {
     }
   }, [])
 
-  /** Closes the session's segments and computes its aggregates. Only after capture has stopped. */
-  const finishSession = useCallback((): SessionSummary | null => {
-    return live.current.pipeline?.finish() ?? null
+  /**
+   * Closes the session's segments, computes its aggregates and packages what the review screen
+   * needs. Only after capture has stopped. null if no audio ever arrived (nothing to review).
+   */
+  const finishSession = useCallback((reason: StopReason): FinishedSession | null => {
+    const pipeline = live.current.pipeline
+    const report = reportRef.current
+    if (!pipeline || !report || startedAt.current === null) return null
+    const summary = pipeline.finish()
+    if (summary.frames === 0) return null
+    return {
+      startedAt: startedAt.current,
+      stopReason: reason,
+      capture: toCaptureConfig(report),
+      summary,
+      segments: pipeline.aggregator.segments,
+    }
   }, [])
 
   /** Must be called directly from a click handler (see startCapture). */
@@ -82,8 +99,10 @@ export function useCapture() {
     setError(null)
     setLastStop(null)
     setStalled(false)
-    setSummary(null)
+    setFinished(null)
     setStatus('starting')
+    startedAt.current = new Date().toISOString()
+    reportRef.current = null
     // Mutate rather than replace: the drawing loops hold this object.
     Object.assign(live.current, {
       hasWaveform: false,
@@ -121,9 +140,9 @@ export function useCapture() {
         session.current = null
         active.current = false
         // Called after cleanup has closed the worklet port, so no batch can follow.
-        const finished = finishSession()
+        const ended = finishSession(reason)
         if (!mounted.current) return
-        setSummary(finished)
+        setFinished(ended)
         setStalled(false)
         setStatus('idle')
         setLastStop(reason)
@@ -138,6 +157,7 @@ export function useCapture() {
           return
         }
         session.current = started
+        reportRef.current = started.report
         setReport(started.report)
         setStatus('recording')
       })
@@ -161,14 +181,14 @@ export function useCapture() {
     void current.stop('user').then(() => {
       session.current = null
       active.current = false
-      const finished = finishSession()
+      const ended = finishSession('user')
       if (!mounted.current) return
-      setSummary(finished)
+      setFinished(ended)
       setStalled(false)
       setStatus('idle')
       setLastStop('user')
     })
   }, [finishSession])
 
-  return { status, error, report, lastStop, stalled, summary, live, start, stop }
+  return { status, error, report, lastStop, stalled, finished, live, start, stop }
 }

@@ -18,19 +18,16 @@ function Rows({ rows }: { rows: SummaryRow[] }) {
 }
 
 /**
- * Plain-text session summary shown after a session ends (M3). The designed review screen comes
- * with M4 and M5; this view exists so the aggregates can be checked by hand.
+ * The acoustic summary at the top of the review screen (PRD §5 F4): measured values in plain
+ * text, with their limits stated next to them.
  */
 export function SessionSummaryView({ summary }: { summary: SessionSummary }) {
   const { sound, quality } = sessionSummaryRows(summary)
   return (
     <section aria-labelledby="summary-heading" className="mt-8 rounded-lg border border-stone-300 bg-white p-4">
       <h2 id="summary-heading" className="text-xl font-semibold">
-        Session summary
+        What was measured
       </h2>
-      <p className="mt-1 text-base text-stone-600">
-        Not saved: it is replaced when you start a new session.
-      </p>
 
       <div className="mt-3 grid gap-x-10 sm:grid-cols-2">
         <div>

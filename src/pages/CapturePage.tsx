@@ -1,11 +1,13 @@
+import { useEffect } from 'react'
 import type { StopReason } from '../audio/capture.ts'
+import { routeHref } from '../app/routes.ts'
 import { captureLogEnabled } from '../audio/captureLog.ts'
 import { CaptureSettingsTable } from '../components/CaptureSettingsTable.tsx'
 import { BandView, LevelMeter, SpectrumView } from '../components/LiveAnalysisViews.tsx'
 import { LiveMeasurements } from '../components/LiveMeasurements.tsx'
 import { LiveWaveform } from '../components/LiveWaveform.tsx'
-import { SessionSummaryView } from '../components/SessionSummaryView.tsx'
 import { useCapture, type CaptureStatus } from '../hooks/useCapture.ts'
+import type { FinishedSession } from '../storage/schema.ts'
 
 const STATUS_TEXT: Record<CaptureStatus, string> = {
   idle: 'Not recording',
@@ -14,7 +16,7 @@ const STATUS_TEXT: Record<CaptureStatus, string> = {
   stopping: 'Stopping…',
 }
 
-const STOP_TEXT: Record<StopReason, string> = {
+export const STOP_TEXT: Record<StopReason, string> = {
   user: 'Session stopped. The microphone has been released.',
   unmount: 'Session stopped. The microphone has been released.',
   'track-ended': 'Session interrupted: the microphone was disconnected or access was revoked.',
@@ -24,10 +26,30 @@ const STOP_TEXT: Record<StopReason, string> = {
     'Session interrupted: no audio arrived from the microphone for 5 seconds. It may have been disconnected or turned off.',
 }
 
-export function CapturePage() {
-  const { status, error, report, lastStop, stalled, summary, live, start, stop } = useCapture()
+export interface CapturePageProps {
+  /** Called once when a session with audio ends; the app then shows the review screen. */
+  onFinished: (session: FinishedSession) => void
+  /** True from Start until the session has fully stopped; the app hides navigation meanwhile. */
+  onBusyChange: (busy: boolean) => void
+  /** An ended session that has not been saved; a new session replaces it. */
+  hasUnsaved: boolean
+}
+
+export function CapturePage({ onFinished, onBusyChange, hasUnsaved }: CapturePageProps) {
+  const { status, error, report, lastStop, stalled, finished, live, start, stop } = useCapture()
   const recording = status === 'recording'
   const busy = status === 'starting' || status === 'stopping'
+
+  useEffect(() => {
+    onBusyChange(status !== 'idle')
+  }, [status, onBusyChange])
+  // Leaving the page (e.g. the Back button) stops capture on unmount; the app must not stay "busy".
+  useEffect(() => () => onBusyChange(false), [onBusyChange])
+
+  // `finished` changes once per ended session, so this hands each session over exactly once.
+  useEffect(() => {
+    if (finished) onFinished(finished)
+  }, [finished, onFinished])
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12 text-lg">
@@ -37,7 +59,9 @@ export function CapturePage() {
           <code>[capture …]</code> lines.
         </p>
       )}
-      <h1 className="text-4xl font-semibold">ClearAid</h1>
+      <h1 id="page-heading" tabIndex={-1} className="text-4xl font-semibold focus:outline-none">
+        Record a session
+      </h1>
       <p className="mt-3 text-stone-700">
         Capture the sound around you. Audio is processed on this device and never stored or sent
         anywhere.
@@ -73,12 +97,20 @@ export function CapturePage() {
           </p>
         </div>
       )}
-      {lastStop && !error && (
+      {lastStop && !error && !finished && (
         <p className="mt-6 text-stone-700">
-          {STOP_TEXT[lastStop]} The measurements below are from the session up to that point.
+          {STOP_TEXT[lastStop]} No audio was measured, so there is nothing to review.
         </p>
       )}
-      {summary && !recording && <SessionSummaryView summary={summary} />}
+      {hasUnsaved && status === 'idle' && (
+        <p className="mt-6 rounded-lg border border-stone-300 bg-white p-4">
+          Your last session is not saved.{' '}
+          <a href={routeHref({ name: 'review' })} className="font-semibold text-teal-800 underline underline-offset-2">
+            Review and save it
+          </a>
+          . Starting a new session replaces it.
+        </p>
+      )}
 
       <LiveWaveform live={live} active={recording} stalled={recording && stalled} />
 
