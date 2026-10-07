@@ -6,7 +6,7 @@ import { finishedFixture } from '../helpers/storedSession.ts'
 function storedRecord(): Record<string, unknown> {
   const f = finishedFixture()
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: 'abc',
     startedAt: f.startedAt,
     savedAt: '2026-10-01T19:00:00.000Z',
@@ -15,6 +15,7 @@ function storedRecord(): Record<string, unknown> {
     capture: f.capture,
     summary: f.summary,
     feedback: { ...emptyFeedback(), difficulty: 4 },
+    caption: 'Back corner table',
   }
 }
 
@@ -88,6 +89,21 @@ describe('migrateSessionRecord', () => {
     expect(migrateSessionRecord(raw)).toEqual(raw)
   })
 
+  it('upgrades a version 1 record (no caption) to version 2 with caption null', () => {
+    const v1 = storedRecord()
+    v1.schemaVersion = 1
+    delete v1.caption
+    const record = migrateSessionRecord(v1)
+    expect(record.schemaVersion).toBe(2)
+    expect(record.caption).toBeNull()
+    expect(record.feedback.difficulty).toBe(4)
+  })
+
+  it('rejects a caption that is not short text', () => {
+    expect(() => migrateSessionRecord({ ...storedRecord(), caption: 7 })).toThrow(/caption/)
+    expect(() => migrateSessionRecord({ ...storedRecord(), caption: 'x'.repeat(281) })).toThrow(/caption/)
+  })
+
   it('falls back to savedAt when updatedAt is missing', () => {
     const raw = storedRecord()
     delete raw.updatedAt
@@ -95,7 +111,7 @@ describe('migrateSessionRecord', () => {
   })
 
   it('rejects records from a newer schema, or with no valid version', () => {
-    expect(() => migrateSessionRecord({ ...storedRecord(), schemaVersion: 2 })).toThrow(/newer version/)
+    expect(() => migrateSessionRecord({ ...storedRecord(), schemaVersion: 3 })).toThrow(/newer version/)
     expect(() => migrateSessionRecord({ ...storedRecord(), schemaVersion: undefined })).toThrow(/schema version/)
     expect(() => migrateSessionRecord({ ...storedRecord(), schemaVersion: 0 })).toThrow(/schema version/)
   })

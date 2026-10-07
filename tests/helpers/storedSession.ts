@@ -14,6 +14,7 @@ export function freshIndexedDb(): void {
 export function finishedFixture(startedAt = '2026-10-01T18:30:00.000Z'): FinishedSession {
   const { pipeline, summary } = runFixture()
   return {
+    id: crypto.randomUUID(),
     startedAt,
     stopReason: 'user',
     capture: {

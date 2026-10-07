@@ -16,7 +16,7 @@ import {
   type Feedback,
 } from '../types/feedback.ts'
 import type { SessionSummary } from '../types/session.ts'
-import { SESSION_SCHEMA_VERSION, type CaptureConfig, type SessionRecord } from './schema.ts'
+import { CAPTION_MAX_LENGTH, SESSION_SCHEMA_VERSION, type CaptureConfig, type SessionRecord } from './schema.ts'
 
 /**
  * Reading stored records (D57). IndexedDB keeps whatever an earlier version of the app wrote,
@@ -145,10 +145,20 @@ function checkCapture(v: unknown): CaptureConfig {
 }
 
 /**
- * Upgrades from each older session schema version to the next. Empty at version 1; when version 2
- * adds a field, add `1: (r) => ({ ...r, newField: null, schemaVersion: 2 })`.
+ * Upgrades from each older session schema version to the next, applied in order on read.
+ * A new field starts as null (unknown), never as a made-up value.
  */
-const UPGRADES: Record<number, (record: Obj) => Obj> = {}
+const UPGRADES: Record<number, (record: Obj) => Obj> = {
+  // 1 → 2 (M5): postcard caption.
+  1: (r) => ({ ...r, caption: null, schemaVersion: 2 }),
+}
+
+/** Caption as stored: absent or blank → null; anything that is not short text is damage. */
+export function normalizeCaption(v: unknown): string | null {
+  if (v === undefined || v === null) return null
+  if (typeof v !== 'string' || v.length > CAPTION_MAX_LENGTH) return fail('caption is not valid text')
+  return v.trim() === '' ? null : v
+}
 
 /** Any stored session record → a current SessionRecord, or InvalidRecordError. */
 export function migrateSessionRecord(raw: unknown): SessionRecord {
@@ -183,5 +193,6 @@ export function migrateSessionRecord(raw: unknown): SessionRecord {
     capture: checkCapture(record.capture),
     summary: checkSummary(record.summary),
     feedback: normalizeFeedback(record.feedback),
+    caption: normalizeCaption(record.caption),
   }
 }

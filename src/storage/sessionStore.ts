@@ -1,8 +1,7 @@
-import { normalizeFeedback, migrateSessionRecord, InvalidRecordError } from './migrate.ts'
+import { normalizeCaption, normalizeFeedback, migrateSessionRecord, InvalidRecordError } from './migrate.ts'
 import { openClearAidDb, type ClearAidDatabase } from './db.ts'
-import { SESSION_SCHEMA_VERSION, type FinishedSession, type SessionRecord } from './schema.ts'
+import { SESSION_SCHEMA_VERSION, type EditableDetails, type FinishedSession, type SessionRecord } from './schema.ts'
 import { SessionNotFoundError } from './storageErrors.ts'
-import type { Feedback } from '../types/feedback.ts'
 import type { Segment } from '../types/session.ts'
 
 /** A saved session as the History screen lists it: readable, or damaged with the reason. */
@@ -70,19 +69,23 @@ export class SessionStore {
     this.db.close()
   }
 
-  /** Saves a finished session with its feedback; returns the stored record. */
-  async save(finished: FinishedSession, feedback: Feedback): Promise<SessionRecord> {
+  /**
+   * Saves a finished session with its feedback and caption; returns the stored record. Saving the
+   * same session twice fails (its id is already taken), so a double click cannot store two copies.
+   */
+  async save(finished: FinishedSession, details: EditableDetails): Promise<SessionRecord> {
     const time = this.now().toISOString()
     const record: SessionRecord = {
       schemaVersion: SESSION_SCHEMA_VERSION,
-      id: crypto.randomUUID(),
+      id: finished.id,
       startedAt: finished.startedAt,
       savedAt: time,
       updatedAt: time,
       stopReason: finished.stopReason,
       capture: finished.capture,
       summary: finished.summary,
-      feedback: normalizeFeedback(feedback),
+      feedback: normalizeFeedback(details.feedback),
+      caption: normalizeCaption(details.caption),
     }
     const tx = this.db.transaction(['sessions', 'segments'], 'readwrite')
     await writeAll(tx, async () => {
@@ -93,9 +96,10 @@ export class SessionStore {
     return record
   }
 
-  /** Replaces a saved session's feedback; returns the updated record. */
-  async updateFeedback(id: string, feedback: Feedback): Promise<SessionRecord> {
-    const valid = normalizeFeedback(feedback)
+  /** Replaces a saved session's feedback and caption; returns the updated record. */
+  async updateDetails(id: string, details: EditableDetails): Promise<SessionRecord> {
+    const feedback = normalizeFeedback(details.feedback)
+    const caption = normalizeCaption(details.caption)
     const tx = this.db.transaction(['sessions'], 'readwrite')
     let updated: SessionRecord | null = null
     await writeAll(tx, async () => {
@@ -103,7 +107,7 @@ export class SessionStore {
       const raw: unknown = await store.get(id)
       if (raw === undefined) throw new SessionNotFoundError(id)
       // Writing back also upgrades an older record to the current schema.
-      updated = { ...migrateSessionRecord(raw), feedback: valid, updatedAt: this.now().toISOString() }
+      updated = { ...migrateSessionRecord(raw), feedback, caption, updatedAt: this.now().toISOString() }
       await store.put(updated)
     })
     if (updated === null) throw new SessionNotFoundError(id)

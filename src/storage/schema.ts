@@ -15,7 +15,10 @@ import type { Segment, SessionSummary } from '../types/session.ts'
  */
 export const DB_NAME = 'clearaid'
 export const DB_VERSION = 1
-export const SESSION_SCHEMA_VERSION = 1
+export const SESSION_SCHEMA_VERSION = 2
+
+/** Longest postcard caption, in characters: a line or two on the card. */
+export const CAPTION_MAX_LENGTH = 280
 
 /**
  * How the session was captured, without anything that identifies the device: the device label
@@ -30,7 +33,10 @@ export interface CaptureConfig {
 /** One saved session, without its one-second segments (those are in the `segments` store). */
 export interface SessionRecord {
   schemaVersion: number
-  /** Random, local to this device (crypto.randomUUID): it says nothing about the person. */
+  /**
+   * Random, local to this device (crypto.randomUUID): it says nothing about the person. Assigned
+   * when the session ends, so the postcard's seeded decoration is the same before and after saving.
+   */
   id: string
   /** When capture started, ISO 8601 in UTC. */
   startedAt: string
@@ -42,6 +48,14 @@ export interface SessionRecord {
   capture: CaptureConfig
   summary: SessionSummary
   feedback: Feedback
+  /** Short user text on the postcard front (since schema version 2); null when empty. */
+  caption: string | null
+}
+
+/** The parts of a saved session the user can edit after saving. */
+export interface EditableDetails {
+  feedback: Feedback
+  caption: string | null
 }
 
 export interface SegmentsRecord {
@@ -60,6 +74,8 @@ export interface ClearAidDB extends DBSchema {
 
 /** What a finished capture hands to the review screen; becomes a SessionRecord when saved. */
 export interface FinishedSession {
+  /** The id the session keeps when saved (see SessionRecord.id). */
+  id: string
   startedAt: string
   stopReason: StopReason
   capture: CaptureConfig

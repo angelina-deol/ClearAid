@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import type { StopReason } from '../audio/capture.ts'
-import { FEATURE_ALGORITHM_VERSION, type SessionSummary } from '../types/session.ts'
 import type { Feedback } from '../types/feedback.ts'
+import { FEATURE_ALGORITHM_VERSION, type Segment, type SessionSummary } from '../types/session.ts'
 import { FeedbackForm } from './FeedbackForm.tsx'
+import { Postcard } from './Postcard.tsx'
 import { SessionSummaryView } from './SessionSummaryView.tsx'
 import { formatDateTime } from './sessionDisplay.ts'
 
@@ -14,17 +15,21 @@ const INTERRUPTED_TEXT: Partial<Record<StopReason, string>> = {
 }
 
 export interface SessionReviewProps {
+  sessionId: string
   title: string
   startedAt: string
   stopReason: StopReason
   summary: SessionSummary
+  segments: Segment[] | null
   feedback: Feedback
   onFeedbackChange: (feedback: Feedback) => void
+  caption: string | null
+  onCaptionChange: (caption: string | null) => void
   /** Save status and actions, shown under the heading. */
   actions: ReactNode
 }
 
-/** The Review screen's content, the same before and after saving (PRD §9: summary, then feedback). */
+/** The Review screen's content, the same before and after saving (PRD §9: summary, feedback, postcard). */
 export function SessionReview(props: SessionReviewProps) {
   const started = formatDateTime(new Date(props.startedAt))
   const earlyStop = INTERRUPTED_TEXT[props.stopReason]
@@ -44,6 +49,15 @@ export function SessionReview(props: SessionReviewProps) {
       <div className="mt-6">{props.actions}</div>
       <SessionSummaryView summary={props.summary} />
       <FeedbackForm feedback={props.feedback} onChange={props.onFeedbackChange} recordedStart={started} />
+      <Postcard
+        sessionId={props.sessionId}
+        startedAt={props.startedAt}
+        summary={props.summary}
+        segments={props.segments}
+        feedback={props.feedback}
+        caption={props.caption}
+        onCaptionChange={props.onCaptionChange}
+      />
     </>
   )
 }

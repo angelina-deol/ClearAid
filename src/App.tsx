@@ -38,11 +38,14 @@ export default function App() {
   const [capturing, setCapturing] = useState(false)
 
   const onFinished = useCallback((session: FinishedSession) => {
-    setUnsaved({ session, feedback: emptyFeedback() })
+    setUnsaved({ session, feedback: emptyFeedback(), caption: null })
     navigate({ name: 'review' })
   }, [])
   const onFeedbackChange = useCallback((feedback: Feedback) => {
     setUnsaved((current) => (current ? { ...current, feedback } : current))
+  }, [])
+  const onCaptionChange = useCallback((caption: string | null) => {
+    setUnsaved((current) => (current ? { ...current, caption } : current))
   }, [])
   const onSaved = useCallback((record: SessionRecord) => {
     setUnsaved(null)
@@ -69,7 +72,7 @@ export default function App() {
       page = <CapturePage onFinished={onFinished} onBusyChange={setCapturing} hasUnsaved={unsaved !== null} />
       break
     case 'review':
-      page = <ReviewPage unsaved={unsaved} onFeedbackChange={onFeedbackChange} onSaved={onSaved} />
+      page = <ReviewPage unsaved={unsaved} onFeedbackChange={onFeedbackChange} onCaptionChange={onCaptionChange} onSaved={onSaved} />
       break
     case 'history':
       page = <HistoryPage />

@@ -5,17 +5,17 @@ import { sessionTitle } from '../components/sessionDisplay.ts'
 import { navigate } from '../hooks/useHashRoute.ts'
 import { useAutosave, type AutosaveState } from '../hooks/useAutosave.ts'
 import { InvalidRecordError } from '../storage/migrate.ts'
-import type { SessionRecord } from '../storage/schema.ts'
+import type { EditableDetails, SessionRecord } from '../storage/schema.ts'
 import { getSessionStore } from '../storage/sessionStore.ts'
 import { describeStorageError, type StorageErrorInfo } from '../storage/storageErrors.ts'
-import type { Feedback } from '../types/feedback.ts'
+import type { Segment } from '../types/session.ts'
 
 type Load =
   | { status: 'loading' }
   | { status: 'missing' }
   | { status: 'damaged'; reason: string }
   | { status: 'error'; error: StorageErrorInfo }
-  | { status: 'ready'; record: SessionRecord }
+  | { status: 'ready'; record: SessionRecord; segments: Segment[] | null }
 
 const SAVE_TEXT: Record<AutosaveState['status'], string> = {
   idle: 'Saved on this device. Changes to your answers save automatically.',
@@ -95,7 +95,8 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
 /** A saved session, reopened (PRD §5 F7). Rendered with key={id}, so a new id starts fresh. */
 export function SessionPage({ id }: { id: string }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
-  const [feedback, setFeedback] = useState<Feedback | null>(null)
+  /** The user's edits; null until loaded. Saved as a whole (feedback and caption together). */
+  const [details, setDetails] = useState<EditableDetails | null>(null)
   const [deleteError, setDeleteError] = useState<StorageErrorInfo | null>(null)
 
   useEffect(() => {
@@ -107,8 +108,8 @@ export function SessionPage({ id }: { id: string }) {
           if (cancelled) return
           if (loaded === null) setLoad({ status: 'missing' })
           else {
-            setLoad({ status: 'ready', record: loaded.record })
-            setFeedback(loaded.record.feedback)
+            setLoad({ status: 'ready', record: loaded.record, segments: loaded.segments })
+            setDetails({ feedback: loaded.record.feedback, caption: loaded.record.caption })
           }
         },
         (err: unknown) => {
@@ -123,8 +124,11 @@ export function SessionPage({ id }: { id: string }) {
     }
   }, [id])
 
-  const saveFeedback = useCallback((value: Feedback) => getSessionStore().then((store) => store.updateFeedback(id, value)), [id])
-  const autosave = useAutosave(saveFeedback)
+  const saveDetails = useCallback(
+    (value: EditableDetails) => getSessionStore().then((store) => store.updateDetails(id, value)),
+    [id],
+  )
+  const autosave = useAutosave(saveDetails)
 
   switch (load.status) {
     case 'loading':
@@ -144,7 +148,11 @@ export function SessionPage({ id }: { id: string }) {
         </Message>
       )
     case 'ready': {
-      const current = feedback ?? load.record.feedback
+      const current = details ?? { feedback: load.record.feedback, caption: load.record.caption }
+      const change = (next: EditableDetails) => {
+        setDetails(next)
+        autosave.schedule(next)
+      }
       const actions = (
         <div className="flex flex-col gap-3">
           <p role="status" className="text-stone-700">
@@ -170,15 +178,16 @@ export function SessionPage({ id }: { id: string }) {
       return (
         <main className="mx-auto max-w-3xl px-6 py-12 text-lg">
           <SessionReview
-            title={sessionTitle(load.record.startedAt, current)}
+            sessionId={load.record.id}
+            title={sessionTitle(load.record.startedAt, current.feedback)}
             startedAt={load.record.startedAt}
             stopReason={load.record.stopReason}
             summary={load.record.summary}
-            feedback={current}
-            onFeedbackChange={(next) => {
-              setFeedback(next)
-              autosave.schedule(next)
-            }}
+            segments={load.segments}
+            feedback={current.feedback}
+            onFeedbackChange={(feedback) => change({ ...current, feedback })}
+            caption={current.caption}
+            onCaptionChange={(caption) => change({ ...current, caption })}
             actions={actions}
           />
         </main>

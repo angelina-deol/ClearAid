@@ -84,6 +84,7 @@ export function useCapture() {
     const summary = pipeline.finish()
     if (summary.frames === 0) return null
     return {
+      id: crypto.randomUUID(),
       startedAt: startedAt.current,
       stopReason: reason,
       capture: toCaptureConfig(report),

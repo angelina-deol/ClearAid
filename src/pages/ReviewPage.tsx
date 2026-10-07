@@ -10,11 +10,13 @@ import type { Feedback } from '../types/feedback.ts'
 export interface UnsavedSession {
   session: FinishedSession
   feedback: Feedback
+  caption: string | null
 }
 
 export interface ReviewPageProps {
   unsaved: UnsavedSession | null
   onFeedbackChange: (feedback: Feedback) => void
+  onCaptionChange: (caption: string | null) => void
   onSaved: (record: SessionRecord) => void
 }
 
@@ -25,7 +27,7 @@ const button =
  * Review of the session that just ended, before it is saved (D59: saving is the user's choice).
  * The draft lives in the app, not here, so it survives a visit to another screen.
  */
-export function ReviewPage({ unsaved, onFeedbackChange, onSaved }: ReviewPageProps) {
+export function ReviewPage({ unsaved, onFeedbackChange, onCaptionChange, onSaved }: ReviewPageProps) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<StorageErrorInfo | null>(null)
 
@@ -54,7 +56,7 @@ export function ReviewPage({ unsaved, onFeedbackChange, onSaved }: ReviewPagePro
     setSaving(true)
     setError(null)
     getSessionStore()
-      .then((store) => store.save(unsaved.session, unsaved.feedback))
+      .then((store) => store.save(unsaved.session, { feedback: unsaved.feedback, caption: unsaved.caption }))
       .then(onSaved, (err: unknown) => {
         console.error('ClearAid: saving the session failed', err)
         setError(describeStorageError(err))
@@ -83,6 +85,10 @@ export function ReviewPage({ unsaved, onFeedbackChange, onSaved }: ReviewPagePro
   return (
     <main className="mx-auto max-w-3xl px-6 py-12 text-lg">
       <SessionReview
+        sessionId={unsaved.session.id}
+        segments={unsaved.session.segments}
+        caption={unsaved.caption}
+        onCaptionChange={onCaptionChange}
         title={sessionTitle(unsaved.session.startedAt, unsaved.feedback)}
         startedAt={unsaved.session.startedAt}
         stopReason={unsaved.session.stopReason}

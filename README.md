@@ -5,7 +5,7 @@ listening situations. It measures the acoustic environment, records how difficul
 produces a soundscape postcard and report to discuss with an audiologist. All audio is processed
 on the device and never stored.
 
-**Status:** Milestones M0–M4. Microphone capture with the browser's actual capture settings (M0);
+**Status:** Milestones M0–M5. Microphone capture with the browser's actual capture settings (M0);
 a tested DSP engine for levels, spectrum, octave bands, dominant frequency and clipping (M1); a
 real-time pipeline that feeds live audio through it, with live waveform, level, spectrum and band
 views and counted, never silent, data loss (M2); an adaptive background-noise estimate, a
@@ -13,7 +13,10 @@ speech-like activity heuristic, one-second segments and a session summary with L
 level variation and data-quality flags, including detection of interruptions in which the
 browser produced no audio (M3); a review screen with an optional listening-feedback form,
 sessions saved only on request in this browser's IndexedDB, a history list with a per-place
-difficulty summary, reopening, autosaved edits and deletion (M4). Add `?debug=capture` to the URL for timing and
+difficulty summary, reopening, autosaved edits and deletion (M4); a soundscape postcard drawn
+deterministically as flowing frequency layers through the one-second measurements (smoothed only
+between measured points, broken at lost audio and interruptions), inspectable by keyboard and pointer, with a
+per-minute text alternative and a caption (M5). Add `?debug=capture` to the URL for timing and
 capture diagnostics.
 
 Microphone access needs a secure context: `localhost` works, but a phone on your network needs an
